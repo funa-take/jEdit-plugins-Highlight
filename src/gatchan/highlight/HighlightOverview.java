@@ -29,6 +29,7 @@ import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
 import java.util.concurrent.atomic.LongAccumulator;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.IntStream;
@@ -40,7 +41,6 @@ import org.gjt.sp.jedit.jEdit;
 import org.gjt.sp.jedit.search.SearchMatcher;
 import org.gjt.sp.jedit.search.SearchMatcher.Match;
 import org.gjt.sp.jedit.textarea.JEditTextArea;
-import org.gjt.sp.util.IntegerArray;
 import org.gjt.sp.util.Log;
 import org.gjt.sp.util.SegmentBuffer;
 //}}}
@@ -50,7 +50,16 @@ import org.gjt.sp.util.SegmentBuffer;
  */
 public class HighlightOverview extends JPanel implements HighlightChangeListener
 {
-	private final IntegerArray items;
+	static private class ItemElement {
+		int line;
+		Color color;
+		private ItemElement(int line, Color color) {
+			this.line = line;
+			this.color = color;
+		}
+	}
+	
+	private final ArrayList<ItemElement> items;
 
 	private final JEditTextArea textArea;
 
@@ -68,9 +77,10 @@ public class HighlightOverview extends JPanel implements HighlightChangeListener
 	{
 		Font currentFont = getFont();
 		Font newFont = new Font(currentFont.getName(), Font.BOLD, 8);
+		setBackground(jEdit.getColorProperty("view.bgColor", Color.WHITE));
 		setFont(newFont);
 		this.textArea = textArea;
-		items = new IntegerArray(32);
+		items = new ArrayList<>(32);
 		setRequestFocusEnabled(false);
 		addMouseListener(new MouseAdapter()
 		{
@@ -92,44 +102,74 @@ public class HighlightOverview extends JPanel implements HighlightChangeListener
 		items.clear();
 		JEditBuffer buffer = textArea.getBuffer();
 		int lineCount = buffer.getLineCount();
-		if (!highlightEnabled || (!HighlightManagerTableModel.currentWordHighlight.isEnabled() &&
-								!HighlightManagerTableModel.selectionHighlight.isEnabled()) ||
+		if (!highlightEnabled  ||
 				lineCount > jEdit.getIntegerProperty("gatchan.highlight.overview.maxLines", 200000))
 		{
 			repaint();
 			return;
 		}
+		
+		HighlightManagerTableModel tableModel = HighlightManagerTableModel.getInstance();
+		if (tableModel != null ) {
+			int highlightCount = tableModel.countHighlights();
+			for(int i = 0; i< highlightCount; i++) {
+				Highlight cycleHighlight = tableModel.getHighlight(i);
+				addItems(cycleHighlight, cycleHighlight.getColor(), null);
+			}
+		}
 
-		SearchMatcher matcher = HighlightManagerTableModel.selectionHighlight.isEnabled() ?
-				HighlightManagerTableModel.selectionHighlight.getSearchMatcher() :
-				HighlightManagerTableModel.currentWordHighlight.getSearchMatcher();
-
-		LongAccumulator accumulator = new LongAccumulator(Long::sum, 0L);
-		IntStream lineStream = IntStream.range(0, lineCount);
-
-		lineStream
-				.map(line -> match(buffer, matcher, line))
-				.filter(line -> line >= 0)
-				.forEach(line -> pushLine(accumulator, line));
-
-		View view = textArea.getView();
-		if (view.isActive())
-		{
-			if (view.getTextArea() == textArea)
-				view.getStatus().setMessage(accumulator.longValue() + " lines contains the current word");
+		if  (HighlightManagerTableModel.currentWordHighlight.isEnabled() ||
+		HighlightManagerTableModel.selectionHighlight.isEnabled()) {
+			Color fillColor = null;
+			if (color != null) 
+				fillColor = color;
+			else if (HighlightManagerTableModel.selectionHighlight.isEnabled())
+			{
+				fillColor = HighlightManagerTableModel.selectionHighlight.getColor();
+			}
+			else
+			{
+				fillColor = HighlightManagerTableModel.currentWordHighlight.getColor();
+			}
+			Highlight highlight = HighlightManagerTableModel.selectionHighlight.isEnabled() ?
+					HighlightManagerTableModel.selectionHighlight :
+					HighlightManagerTableModel.currentWordHighlight;
+					
+			LongAccumulator accumulator = new LongAccumulator(Long::sum, 0L);
+			addItems(highlight, fillColor, accumulator);
+			View view = textArea.getView();
+			if (view.isActive())
+			{
+				if (view.getTextArea() == textArea)
+					view.getStatus().setMessage(accumulator.longValue() + " lines contains the current word");
+			}
 		}
 		long endTime = System.currentTimeMillis();
 		Log.log(Log.MESSAGE, this, "Highlight overview processed in " + (endTime - start) + "ms");
 		repaint();
 	} //}}}
+	
+	private void addItems(Highlight highlight, Color color, LongAccumulator accumulator) {
+		JEditBuffer buffer = textArea.getBuffer();
+		int lineCount = buffer.getLineCount();
+		SearchMatcher matcher = highlight.getSearchMatcher();
+		
+		IntStream lineStream = IntStream.range(0, lineCount);
+
+		lineStream
+				.map(line -> match(buffer, matcher, line))
+				.filter(line -> line >= 0)
+				.forEach(line -> pushLine(accumulator, line, color));
+	}
 
 	//{{{ pushLine() method
-	private void pushLine(LongAccumulator accumulator, int line)
+	private void pushLine(LongAccumulator accumulator, int line, Color color)
 	{
 		synchronized (items)
 		{
-			items.add(line);
-			accumulator.accumulate(1L);
+			items.add(new ItemElement(line, color));
+			if (accumulator != null)
+				accumulator.accumulate(1L);
 		}
 	} //}}}
 
@@ -169,20 +209,22 @@ public class HighlightOverview extends JPanel implements HighlightChangeListener
 
 		int lineCount = textArea.getLineCount();
 //		gfx.drawString(String.valueOf(count), 0, 10);
-		if (color != null)
-			gfx.setColor(color);
-		else if (HighlightManagerTableModel.selectionHighlight.isEnabled())
-		{
-			gfx.setColor(HighlightManagerTableModel.selectionHighlight.getColor());
-		}
-		else
-		{
-			gfx.setColor(HighlightManagerTableModel.currentWordHighlight.getColor());
-		}
+		// if (color != null)
+		// 	gfx.setColor(color);
+		// else if (HighlightManagerTableModel.selectionHighlight.isEnabled())
+		// {
+		// 	gfx.setColor(HighlightManagerTableModel.selectionHighlight.getColor());
+		// }
+		// else
+		// {
+		// 	gfx.setColor(HighlightManagerTableModel.currentWordHighlight.getColor());
+		// }
 
-		for (int i = 0;i<items.getSize();i++)
+		for (int i = 0;i<items.size();i++)
 		{
-			int y = lineToY(items.get(i), lineCount);
+			ItemElement item = items.get(i);
+			int y = lineToY(item.line, lineCount);
+			gfx.setColor(item.color);
 			gfx.fillRect(ITEM_BORDER, y, ITEM_WIDTH, ITEM_HEIGHT);
 		}
 	} //}}}
