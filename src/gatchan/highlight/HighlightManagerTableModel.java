@@ -3,7 +3,7 @@
 * :tabSize=8:indentSize=8:noTabs=false:
 * :folding=explicit:collapseFolds=1:
 *
-* Copyright (C) 2004, 2015 Matthieu Casanova
+* Copyright (C) 2004, 2020 Matthieu Casanova
 *
 * This program is free software; you can redistribute it and/or
 * modify it under the terms of the GNU General Public License
@@ -29,7 +29,8 @@ import org.gjt.sp.jedit.textarea.Selection;
 import org.gjt.sp.util.Log;
 import org.gjt.sp.util.IOUtilities;
 
-import javax.swing.*;
+import javax.annotation.Nullable;
+import javax.swing.Timer;
 import javax.swing.event.CaretEvent;
 import javax.swing.event.TableModelEvent;
 import javax.swing.table.AbstractTableModel;
@@ -37,10 +38,12 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.*;
 import java.io.*;
-import java.util.ArrayList;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
 import java.util.List;
-import java.util.ListIterator;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.stream.Collectors;
 //}}}
 
 /**
@@ -55,11 +58,11 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 {
 	private static final String ENABLED_PROP = "plugin.Highlight.enabled";
 	
-	private final List<Highlight> datas = new ArrayList<Highlight>();
+	private final List<Highlight> datas = new ArrayList<>();
 	private static HighlightManagerTableModel highlightManagerTableModel;
 	
-	private final List<HighlightChangeListener> highlightChangeListeners = new ArrayList<HighlightChangeListener>(2);
-	private final File highlights;
+	private final Collection<HighlightChangeListener> highlightChangeListeners = new ArrayList<>(2);
+	private final Path highlightsPath;
 	
 	private final ReentrantReadWriteLock lock;
 	
@@ -74,6 +77,10 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 	private boolean highlightSelection;
 	private boolean highlightSelectionEntireWord;
 	private int highlightSelectionMinLength;
+	/**
+	 * The minimum length of word to be highlighted
+	 */
+	private int minimumWordLength;
 	
 	/**
 	 * If true the highlight will be appended, if false the highlight will replace the previous one.
@@ -90,7 +97,7 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 	 * @param highlightFile the highlight file. If it is null, no file will be loaded or saved
 	 * @return the Highlight manager
 	 */
-	static HighlightManager createInstance(File highlightFile)
+	static HighlightManager createInstance(@Nullable Path highlightFile)
 	{
 		highlightManagerTableModel = new HighlightManagerTableModel(highlightFile);
 		return highlightManagerTableModel;
@@ -119,15 +126,15 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 	} //}}}
 	
 	//{{{ HighlightManagerTableModel constructor
-	private HighlightManagerTableModel(File highlightFile)
+	private HighlightManagerTableModel(@Nullable Path highlightFile)
 	{
 		lock = new ReentrantReadWriteLock();
-		highlights = highlightFile;
+		highlightsPath = highlightFile;
 		currentWordHighlight = new Highlight();
 		selectionHighlight = new Highlight();
-		if (highlights != null && highlights.exists())
+		if (highlightsPath != null && Files.exists(highlightsPath))
 		{
-			loadFile(highlights);
+			loadFile(highlightsPath);
 		}
 		highlightWordAtCaret = jEdit.getBooleanProperty(HighlightOptionPane.PROP_HIGHLIGHT_WORD_AT_CARET);
 		highlightSelection = jEdit.getBooleanProperty(HighlightOptionPane.PROP_HIGHLIGHT_SELECTION);
@@ -182,7 +189,7 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 	
 	//{{{ getColumnClass() method
 	@Override
-	public Class getColumnClass(int columnIndex)
+	public Class<?> getColumnClass(int columnIndex)
 	{
 		return columnIndex == 0 ? Boolean.class : Highlight.class;
 	} //}}}
@@ -205,11 +212,11 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 	@Override
 	public Object getValueAt(int rowIndex, int columnIndex)
 	{
-		Object o;
+		Highlight highlight;
 		try
 		{
 			lock.readLock().lock();
-			o = datas.get(rowIndex);
+			highlight = datas.get(rowIndex);
 		}
 		finally
 		{
@@ -217,9 +224,9 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 		}
 		if (columnIndex == 0)
 		{
-			return ((Highlight) o).isEnabled();
+			return highlight.isEnabled();
 		}
-		return o;
+		return highlight;
 	} //}}}
 	
 	//{{{ setValueAt() method
@@ -389,13 +396,10 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 	@Override
 	public void bufferClosed(Buffer buffer)
 	{
-		List<Highlight> highlights = (List<Highlight>) buffer.getProperty(Highlight.HIGHLIGHTS_BUFFER_PROPS);
+		Iterable<Highlight> highlights = (Iterable<Highlight>) buffer.getProperty(Highlight.HIGHLIGHTS_BUFFER_PROPS);
 		if (highlights != null)
 		{
-			for (int i = 0; i < highlights.size(); i++)
-			{
-				removeRow(highlights.get(i));
-			}
+			highlights.forEach(this::removeRow);
 		}
 	} //}}}
 	
@@ -431,45 +435,39 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 		timer = null;
 		highlightManagerTableModel = null;
 		selectionHighlight = null;
-		save(highlights);
+		save(highlightsPath);
 	} //}}}
 	
 	//{{{ save() method
-	public void save(File highlights)
+	public void save(Path highlightsPath)
 	{
-		if (highlights != null)
+		if (highlightsPath != null)
 		{
-			try(PrintWriter writer = new PrintWriter(highlights))
+			StringBuilder builder = new StringBuilder(FILE_VERSION);
+			builder.append('\n');
+			try
 			{
-				File parentFile = highlights.getParentFile();
-				if (!parentFile.isDirectory())
-					parentFile.mkdirs();
-				writer.println(FILE_VERSION);
-				try
-				{
-					lock.writeLock().lock();
-					ListIterator<Highlight> listIterator = datas.listIterator();
-					while (listIterator.hasNext())
+				lock.writeLock().lock();
+				datas
+					.stream()
+					.filter(highlight -> highlight.getScope() == Highlight.PERMANENT_SCOPE)
+					.forEach(highlight ->
 					{
-						Highlight highlight = listIterator.next();
-						if (highlight.getScope() == Highlight.PERMANENT_SCOPE)
-						{
-							writer.println(highlight.serialize());
-						}
-						else
-						{
-							listIterator.remove();
-						}
-					}
-				}
-				finally
-				{
-					lock.writeLock().unlock();
-				}
+						builder.append(highlight.serialize());
+						builder.append('\n');
+					});
+			}
+			finally
+			{
+				lock.writeLock().unlock();
+			}
+			try
+			{
+				Files.writeString(highlightsPath, builder.toString());
 			}
 			catch (IOException e)
 			{
-				Log.log(Log.ERROR, this, e);
+				Log.log(Log.ERROR, this, "Error while saving highlights", e);
 			}
 		}
 		else
@@ -506,11 +504,7 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 	@Override
 	public void fireHighlightChangeListener(boolean highlightEnable)
 	{
-		for (int i = 0; i < highlightChangeListeners.size(); i++)
-		{
-			HighlightChangeListener listener = highlightChangeListeners.get(i);
-			listener.highlightUpdated(highlightEnable);
-		}
+		highlightChangeListeners.forEach(highlightChangeListener -> highlightChangeListener.highlightUpdated(highlightEnable));
 	} //}}}
 	//}}}
 	
@@ -557,35 +551,20 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 		@Override
 		public void actionPerformed(ActionEvent e)
 		{
-			List<Highlight> expired = null;
+			List<Highlight> expired;
 			try
 			{
 				lock.readLock().lock();
-				for (int i = 0; i < datas.size(); i++)
-				{
-					Highlight highlight = datas.get(i);
-					if (highlight.isExpired())
-					{
-						if (expired == null)
-						{
-							expired = new ArrayList<Highlight>();
-						}
-						expired.add(highlight);
-					}
-				}
+				expired = datas
+					.stream()
+					.filter(Highlight::isExpired)
+					.collect(Collectors.toList());
 			}
 			finally
 			{
 				lock.readLock().unlock();
 			}
-			if (expired != null)
-			{
-				for (int i = 0; i < expired.size(); i++)
-				{
-					Highlight highlight = expired.get(i);
-					removeRow(highlight);
-				}
-			}
+			expired.forEach(HighlightManagerTableModel.this::removeRow);
 		}
 	} //}}}
 	
@@ -594,7 +573,7 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 	public void caretUpdate(CaretEvent e)
 	{
 		JEditTextArea textArea = (JEditTextArea) e.getSource();
-		caretUpdate(textArea);
+		EventQueue.invokeLater(() -> caretUpdate(textArea));
 	}
 	
 	public void caretUpdate(JEditTextArea textArea)
@@ -640,7 +619,7 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 				{
 					int wordEnd = TextUtilities.findWordEnd(lineText, offset + 1, noWordSep);
 					
-					if (wordEnd - wordStart < 2)
+					if (wordEnd - wordStart < minimumWordLength)
 					{
 						if (currentWordHighlight.isEnabled())
 						{
@@ -882,6 +861,14 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 			changedSelection = true;
 		} //}}}
 		
+		int minimumWordLength = jEdit.getIntegerProperty(HighlightOptionPane.PROP_HIGHLIGHT_WORD_MINIMUM_LENGTH, 2);
+		//{{{ PROP_HIGHLIGHT_WORD_MINIMUM_LENGTH
+		if (this.minimumWordLength != minimumWordLength)
+		{
+			changed = true;
+			this.minimumWordLength = minimumWordLength;
+		} //}}}
+
 		Highlighter.square = jEdit.getBooleanProperty(HighlightOptionPane.PROP_SQUARE);
 		Highlighter.squareColor = jEdit.getColorProperty(HighlightOptionPane.PROP_SQUARE_COLOR);
 		
@@ -923,37 +910,28 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 	} //}}}
 	
 	// funa edit start
-	public void load(File file){
+	public void load(Path file){
 		removeAll();
-		if (file != null && file.exists())
+		if (file != null && Files.exists(file))
 		{
 			loadFile(file);
 		}
 	}
 	
-	private void loadFile(File highlights){
-		BufferedReader reader = null;
+	private void loadFile(Path highlightsPath){
 		try
 		{
-			reader = new BufferedReader(new FileReader(highlights));
-			String line = reader.readLine();
+			List<String> lines = Files.readAllLines(highlightsPath);
+			String line = lines.get(0);
 			boolean getStatus = false;
 			if (FILE_VERSION.equals(line))
 			{
-				getStatus = true;
-				line = reader.readLine();
-			}
-			while (line != null)
-			{
-				try
-				{
-					addElement(Highlight.unserialize(line, getStatus), false);
-				}
-				catch (InvalidHighlightException e)
-				{
-					Log.log(Log.WARNING, this, "Unable to read this highlight, please report it : " + line);
-				}
-				line = reader.readLine();
+				lines.stream()
+					.skip(1)
+					.map(Highlight::unserialize)
+					.flatMap(Optional::stream)
+					.forEach(highlight -> addElement(highlight, false));
+
 			}
 		}
 		catch (FileNotFoundException e)
@@ -963,10 +941,6 @@ public class HighlightManagerTableModel extends AbstractTableModel implements Hi
 		catch (IOException e)
 		{
 			Log.log(Log.ERROR, this, e);
-		}
-		finally
-		{
-			IOUtilities.closeQuietly(reader);
 		}
 	}
 	
