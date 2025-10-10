@@ -11,7 +11,7 @@
     <tr>
       <td valign="top" style="font-weight:bold;font-size:x-large">Highlight</td>
       <td align="right" valign="top" style="font-size:small">
-      <span style="font-weight:bold">Version 2.2 (Oct 16, 2015)</span><br>
+      <span style="font-weight:bold">Version 2.4 (April 21, 2021)</span><br>
       Matthieu Casanova &lt;chocolat.mou@gmail.com&gt;&nbsp;</td>
     </tr>
 </table>
@@ -42,6 +42,23 @@ You can also highlight the last searched word</p>
 </p>
 <h2>History</h2>
 <ul>
+    <li>2.5 (October 13, 2021)</li>
+    <ul>
+        <li>Fix jEdit release dependency</li>
+    </ul>
+    <li>2.4 (April 21, 2021)</li>
+    <ul>
+        <li>Fix a memory leak where the memory was not completely released when a buffer was closed</li>
+        <li>Highlight overview is now multithreaded</li>
+        <li>Highlight overview is now disabled for files with over 200000 lines</li>
+    </ul>
+    <li>2.3 (Jul 22, 2016)</li>
+    <ul>
+        <li>Allow negative line spacing (patch #171 from Makarius)</li>
+        <li>Ok & Cancel buttons now use common labels (patch #174 from Makarius)</li>
+        <li>Add an option to ignore selections smaller than a number of char</li>
+        <li>Fix highlight selection under caret not working in splitted panes</li>
+    </ul>
     <li>2.2 (May 28, 2015)</li>
     <ul>
         <li>Fix a bug in color highlight with soft wrap</li>

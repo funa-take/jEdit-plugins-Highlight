@@ -3,7 +3,7 @@
  * :tabSize=8:indentSize=8:noTabs=false:
  * :folding=explicit:collapseFolds=1:
  *
- * Copyright (C) 2004, 2013 Matthieu Casanova
+ * Copyright (C) 2004, 2020 Matthieu Casanova
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -37,10 +37,13 @@ import org.gjt.sp.jedit.msg.ViewUpdate;
 import org.gjt.sp.jedit.textarea.JEditTextArea;
 import org.gjt.sp.jedit.textarea.TextAreaPainter;
 import org.gjt.sp.util.Log;
-import org.gjt.sp.util.IOUtilities;
 
 import java.awt.Color;
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Optional;
 //}}}
 
 /**
@@ -69,8 +72,9 @@ public class HighlightPlugin extends EditPlugin
 	{
 		layer = jEdit.getIntegerProperty(HighlightOptionPane.PROP_LAYER_PROPERTY, TextAreaPainter.HIGHEST_LAYER);
 		highlightOverview = jEdit.getBooleanProperty(HighlightOptionPane.PROP_HIGHLIGHT_OVERVIEW);
-		File highlightFile = dataMigration();
-		highlightManager = HighlightManagerTableModel.createInstance(highlightFile);
+		Optional<Path> highlightFile = getDataFile();
+
+		highlightManager = HighlightManagerTableModel.createInstance(highlightFile.orElse(null));
 		highlightManager.propertiesChanged();
 		jEdit.visit(new TextAreaInitializer());
 		jEdit.visit(new ViewInitializer());
@@ -88,9 +92,9 @@ public class HighlightPlugin extends EditPlugin
 		jEdit.resetProperty("plugin.gatchan.highlight.HighlightPlugin.activate");
 
 		Buffer[] buffers = jEdit.getBuffers();
-		for (int i = 0; i < buffers.length; i++)
+		for (Buffer buffer : buffers)
 		{
-			buffers[i].unsetProperty(Highlight.HIGHLIGHTS_BUFFER_PROPS);
+			buffer.unsetProperty(Highlight.HIGHLIGHTS_BUFFER_PROPS);
 		}
 
 		jEdit.visit(new TextAreaUninitializer());
@@ -158,7 +162,7 @@ public class HighlightPlugin extends EditPlugin
 		jEdit.propertiesChanged();
 	}
 	
-	private void addHighlightOverview(JEditTextArea textArea)
+	private static void addHighlightOverview(JEditTextArea textArea)
 	{
 		HighlightOverview currentOverview = (HighlightOverview) textArea.getClientProperty(HighlightOverview.class);
 		if (currentOverview == null)
@@ -192,15 +196,12 @@ public class HighlightPlugin extends EditPlugin
 	 * Initialize the view with a hypersearch results highlighter.
 	 *
 	 * @param view the view whose hypersearch results to initialize
-	 * @return the new highlighter for the hypersearch results of the view
 	 */
-	private HighlightHypersearchResults initView(View view)
+	private static void initView(View view)
 	{
 		HighlightHypersearchResults highlighter = new HighlightHypersearchResults(view);
 		highlighter.start();
-		view.getDockableWindowManager().putClientProperty(
-			HighlightHypersearchResults.class, highlighter);
-		return highlighter;
+		view.getDockableWindowManager().putClientProperty(HighlightHypersearchResults.class, highlighter);
 	} //}}}
 
 	//{{{ uninitView() method
@@ -279,6 +280,10 @@ public class HighlightPlugin extends EditPlugin
 		else if (what == ViewUpdate.CLOSED)
 		{
 			uninitView(view);
+		}
+		else if (what == ViewUpdate.EDIT_PANE_CHANGED)
+		{
+			highlightManager.caretUpdate(view.getTextArea());
 		}
 	}
 
@@ -453,7 +458,7 @@ public class HighlightPlugin extends EditPlugin
 		String currentWord = getCurrentWord(textArea);
 		HighlightDialog d = new HighlightDialog(view);
 
-		if (currentWord != null && currentWord.length() != 0)
+		if (currentWord != null && !currentWord.isEmpty())
 		{
 			d.setString(currentWord);
 		}
@@ -508,56 +513,32 @@ public class HighlightPlugin extends EditPlugin
 		return highlightManager.isHighlightEnable();
 	} //}}}
 
-	//{{{ dataMigration() method
+	//{{{ getDataFile() method
 	/**
-	 * Move the files and returns the new saved datas file.
-	 * @return the saved datas file. It can be null
+	 * @return the saved datas file.
 	 */
-	public File dataMigration()
+	public Optional<Path> getDataFile()
 	{
-		String settingsDirectory = jEdit.getSettingsDirectory();
-		if (settingsDirectory == null)
-			return null;
-		// workaround until 4.3pre10
-		File file = new File(settingsDirectory, "plugins");
-		String home = new File(file, getClass().getName()).getPath();
-		if (home == null)
-			return null;
-
-		String PROJECT_DIRECTORY = jEdit.getSettingsDirectory() + File.separator + "HighlightPlugin" + File.separator;
-		File projectDirectory = new File(PROJECT_DIRECTORY);
-		File highlights = new File(projectDirectory, "highlights.ser");
-		File homeFolder = new File(home);
-		if (!homeFolder.exists())
+		File pluginHome = getPluginHome();
+		if (pluginHome == null)
+			return Optional.empty();
+		Path pluginHomePath = pluginHome.toPath();
+		try
 		{
-			Log.log(Log.DEBUG, this, "Home doesn't exist, trying to create it " + home);
-			if (!homeFolder.mkdirs())
-			{
-				Log.log(Log.ERROR, this, "Unable to create home directory, running Highlight plugin with no Home");
-				return null;
-			}
+			Files.createDirectories(pluginHomePath);
+			return Optional.of(Path.of(pluginHomePath.toString(), "highlights.ser"));
 		}
-		if (!homeFolder.isDirectory() || !homeFolder.canWrite())
+		catch (IOException e)
 		{
-			Log.log(Log.ERROR, this, "Unable to write in home folder");
-			return null;
+			Log.log(Log.ERROR, this, "unable to create plugin home folder", e);
 		}
-
-		File newFile = new File(homeFolder, "highlights.ser");
-		if (highlights.isFile())
-		{
-			Log.log(Log.DEBUG, this, "Moving data to new home");
-			IOUtilities.moveFile(highlights, newFile);
-			highlights.delete();
-			projectDirectory.delete();
-			return newFile;
-		}
-		return newFile;
+		return Optional.empty();
 	} //}}}
 
 	//{{{ TextAreaInitializer class
 	private class TextAreaInitializer extends JEditVisitorAdapter
 	{
+		@Override
 		public void visit(JEditTextArea textArea)
 		{
 			initTextArea(textArea);
@@ -565,8 +546,9 @@ public class HighlightPlugin extends EditPlugin
 	} //}}}
 
 	//{{{ TextAreaUninitializer class
-	private class TextAreaUninitializer extends JEditVisitorAdapter
+	private static class TextAreaUninitializer extends JEditVisitorAdapter
 	{
+		@Override
 		public void visit(JEditTextArea textArea)
 		{
 			uninitTextArea(textArea);
@@ -574,8 +556,9 @@ public class HighlightPlugin extends EditPlugin
 	} //}}}
 	
 	//{{{ ViewInitializer class
-	private class ViewInitializer extends JEditVisitorAdapter
+	private static class ViewInitializer extends JEditVisitorAdapter
 	{
+		@Override
 		public void visit(View view)
 		{
 			initView(view);
@@ -583,8 +566,9 @@ public class HighlightPlugin extends EditPlugin
 	} //}}}
 
 	//{{{ ViewUninitializer class
-	private class ViewUninitializer extends JEditVisitorAdapter
+	private static class ViewUninitializer extends JEditVisitorAdapter
 	{
+		@Override
 		public void visit(View view)
 		{
 			uninitView(view);
@@ -598,7 +582,7 @@ public class HighlightPlugin extends EditPlugin
 			return;
 }
 		if (file.exists() && file.canRead()){
-			((HighlightManagerTableModel)highlightManager).load(file);
+			((HighlightManagerTableModel)highlightManager).load(file.toPath());
 			jEdit.getActiveView().getStatus().setMessage("Load : " + file );
 		}
 	}
@@ -616,8 +600,7 @@ public class HighlightPlugin extends EditPlugin
 				return;
 			}
 		}
-		
-		((HighlightManagerTableModel)highlightManager).save(file);
+		((HighlightManagerTableModel)highlightManager).save(file.toPath());
 		jEdit.getActiveView().getStatus().setMessage("Save : " + file );
 		
 	}
