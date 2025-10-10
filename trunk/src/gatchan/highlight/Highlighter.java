@@ -3,7 +3,7 @@
 * :tabSize=8:indentSize=8:noTabs=false:
 * :folding=explicit:collapseFolds=1:
 *
-* Copyright (C) 2004, 2013 Matthieu Casanova
+* Copyright (C) 2004, 2020 Matthieu Casanova
 *
 * This program is free software; you can redistribute it and/or
 * modify it under the terms of the GNU General Public License
@@ -25,7 +25,7 @@ package gatchan.highlight;
 import org.gjt.sp.jedit.buffer.JEditBuffer;
 import org.gjt.sp.jedit.jEdit;
 import org.gjt.sp.jedit.search.SearchMatcher;
-import org.gjt.sp.jedit.textarea.JEditTextArea;
+import org.gjt.sp.jedit.textarea.TextArea;
 import org.gjt.sp.jedit.textarea.Selection;
 import org.gjt.sp.jedit.textarea.TextAreaExtension;
 import org.gjt.sp.jedit.textarea.TextAreaPainter;
@@ -40,9 +40,9 @@ import java.util.regex.PatternSyntaxException;
  *
  * @author Matthieu Casanova
  */
-class Highlighter extends TextAreaExtension implements HighlightChangeListener
+public class Highlighter extends TextAreaExtension implements HighlightChangeListener
 {
-	private final JEditTextArea textArea;
+	private final TextArea textArea;
 	private final Point point = new Point();
 
 	private final HighlightManager highlightManager;
@@ -59,7 +59,7 @@ class Highlighter extends TextAreaExtension implements HighlightChangeListener
 	private final TextAreaPainter painter;
 
 	//{{{ Highlighter constructor
-	Highlighter(JEditTextArea textArea)
+	public Highlighter(TextArea textArea)
 	{
 		alpha = ((float)jEdit.getIntegerProperty(HighlightOptionPane.PROP_ALPHA, 50)) / 100f;
 		blend = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha);
@@ -159,7 +159,7 @@ class Highlighter extends TextAreaExtension implements HighlightChangeListener
 			highlightManager.releaseLock();
 		}
 		tempLineContent = lineContent;
-		if (textArea.getSelectionCount() == 0)
+		if (jEdit.getActiveView().getTextArea().getSelectionCount() == 0)
 		{
 			highlight(HighlightManagerTableModel.currentWordHighlight, buffer, gfx, physicalLine, y,
 				screenToPhysicalOffset, tempLineContent);
@@ -272,8 +272,8 @@ class Highlighter extends TextAreaExtension implements HighlightChangeListener
 		if (filled)
 		{
 			int lineHeight = painter.getLineHeight();
-			int charHeight = painter.getFontHeight();
-			int charOffset = lineHeight - charHeight;
+			int charHeight = Math.min(lineHeight, painter.getFontHeight());
+			int charOffset = Math.max(lineHeight - charHeight, 0);
 			if (roundcorner)
 			{
 				gfx.fillRoundRect(startX, y + charOffset, endX - startX, charHeight - 1, 5, 5);
@@ -302,8 +302,8 @@ class Highlighter extends TextAreaExtension implements HighlightChangeListener
 	private void drawRect(Graphics2D gfx, int y, int startX, int endX)
 	{
 		int lineHeight = painter.getLineHeight();
-		int charHeight = painter.getFontHeight();
-		int charOffset = lineHeight - charHeight;
+		int charHeight = Math.min(lineHeight, painter.getFontHeight());
+		int charOffset = Math.max(lineHeight - charHeight, 0);
 		if (roundcorner)
 			gfx.drawRoundRect(startX, y + charOffset, endX - startX, charHeight - 1,5,5);
 		else

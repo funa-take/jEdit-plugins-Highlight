@@ -3,7 +3,7 @@
  * :tabSize=8:indentSize=8:noTabs=false:
  * :folding=explicit:collapseFolds=1:
  *
- * Copyright (C) 2004, 2010 Matthieu Casanova
+ * Copyright (C) 2004, 2020 Matthieu Casanova
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -27,9 +27,12 @@ import org.gjt.sp.jedit.search.PatternSearchMatcher;
 import org.gjt.sp.jedit.search.BoyerMooreSearchMatcher;
 import org.gjt.sp.jedit.buffer.JEditBuffer;
 import org.gjt.sp.jedit.jEdit;
+import org.gjt.sp.util.Log;
 
 import java.awt.*;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Optional;
 //}}}
 
 /**
@@ -125,9 +128,9 @@ public class Highlight
 	} //}}}
 
 	//{{{ init() method
-	public void init(String s, boolean regexp, boolean ignoreCase, Color color)
+	public void init(String stringToHighlight, boolean regexp, boolean ignoreCase, Color color)
 	{
-		if (s.length() == 0)
+		if (stringToHighlight.isEmpty())
 		{
 			valid = false;
 			throw new IllegalArgumentException("The search string cannot be empty");
@@ -136,24 +139,24 @@ public class Highlight
 		if (regexp)
 		{
 			if (searchMatcher == null ||
-				!s.equals(stringToHighlight) ||
+				!stringToHighlight.equals(this.stringToHighlight) ||
 				!this.regexp ||
 				ignoreCase != this.ignoreCase)
 			{
-				searchMatcher = new PatternSearchMatcher(s, ignoreCase);
+				searchMatcher = new PatternSearchMatcher(stringToHighlight, ignoreCase);
 			}
 		}
 		else if (searchMatcher == null ||
-			!s.equals(stringToHighlight) ||
+			!stringToHighlight.equals(this.stringToHighlight) ||
 			this.regexp ||
 			ignoreCase != this.ignoreCase)
 		{
-			searchMatcher = new BoyerMooreSearchMatcher(s, ignoreCase);
+			searchMatcher = new BoyerMooreSearchMatcher(stringToHighlight, ignoreCase);
 		}
-		stringToHighlight = s;
-		this.regexp = regexp;
-		this.ignoreCase = ignoreCase;
-		this.color = color;
+		this.stringToHighlight = stringToHighlight;
+		this.regexp            = regexp;
+		this.ignoreCase        = ignoreCase;
+		this.color             = color;
 	} //}}}
 
 	//{{{ getStringToHighlight() method
@@ -306,31 +309,29 @@ public class Highlight
 	*
 	* @param s the string to parse.
 	* @return the highlight unserialized
-	* @throws InvalidHighlightException exception if the highlight is invalid
 	*/
-	public static Highlight unserialize(String s, boolean getStatus) throws InvalidHighlightException
+	public static Optional<Highlight> unserialize(String s)
 	{
 		try
 		{
 			int index = s.indexOf(';');
 			boolean regexp = s.charAt(index + 1) == '1';
 			boolean ignoreCase = s.charAt(index + 2) == '1';
-			boolean enabled = !getStatus || s.charAt((index + 3)) == '1';
+			boolean enabled = s.charAt(index + 3) == '1';
 			int i = s.indexOf(';', index + 4);
 			Color color = Color.decode(s.substring(index + 4, i));
 
-			// When using String.substring() the new String uses the same char[] so the new String is as big as the first one.
-			// This is minor optimization
-			String searchString = new String(s.substring(i + 1));
+			String searchString = s.substring(i + 1);
 			Highlight highlight = new Highlight();
 			highlight.setEnabled(enabled);
 			highlight.init(searchString, regexp, ignoreCase, color);
-			return highlight;
+			return Optional.of(highlight);
 		}
 		catch (Exception e)
 		{
-			throw new InvalidHighlightException(e);
+			Log.log(Log.ERROR, Highlight.class, e, e);
 		}
+		return Optional.empty();
 	} //}}}
 
 	//{{{ getScope() method
@@ -376,7 +377,7 @@ public class Highlight
 	{
 		if (this.buffer != null)
 		{
-			java.util.List<Highlight> highlights = (java.util.List<Highlight>) this.buffer.getProperty(HIGHLIGHTS_BUFFER_PROPS);
+			Collection<Highlight> highlights = (Collection<Highlight>) this.buffer.getProperty(HIGHLIGHTS_BUFFER_PROPS);
 			highlights.remove(this);
 			if (highlights.isEmpty())
 			{
@@ -386,10 +387,10 @@ public class Highlight
 		this.buffer = buffer;
 		if (buffer != null)
 		{
-			java.util.List<Highlight> highlights = (java.util.List<Highlight>) buffer.getProperty(HIGHLIGHTS_BUFFER_PROPS);
+			Collection<Highlight> highlights = (Collection<Highlight>) buffer.getProperty(HIGHLIGHTS_BUFFER_PROPS);
 			if (highlights == null)
 			{
-				highlights = new ArrayList<Highlight>();
+				highlights = new ArrayList<>();
 				buffer.setProperty(HIGHLIGHTS_BUFFER_PROPS, highlights);
 			}
 			highlights.add(this);
