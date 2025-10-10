@@ -109,12 +109,15 @@ public class HighlightOverview extends JPanel implements HighlightChangeListener
 			return;
 		}
 		
-		HighlightManagerTableModel tableModel = HighlightManagerTableModel.getInstance();
-		if (tableModel != null ) {
-			int highlightCount = tableModel.countHighlights();
-			for(int i = 0; i< highlightCount; i++) {
-				Highlight cycleHighlight = tableModel.getHighlight(i);
-				addItems(cycleHighlight, cycleHighlight.getColor(), null);
+		boolean cycleColorOverview = jEdit.getBooleanProperty(HighlightOptionPane.PROP_HIGHLIGHT_CYCLE_COLOR_ORVERVIEW, false);
+		if (cycleColorOverview) {	
+			HighlightManagerTableModel tableModel = HighlightManagerTableModel.getInstance();
+			if (tableModel != null ) {
+				int highlightCount = tableModel.countHighlights();
+				for(int i = 0; i< highlightCount; i++) {
+					Highlight cycleHighlight = tableModel.getHighlight(i);
+					addItems(cycleHighlight, cycleHighlight.getColor(), null);
+				}
 			}
 		}
 

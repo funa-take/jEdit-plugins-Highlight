@@ -74,6 +74,9 @@ options.name.gatchan.highlight.label=Highlight
 
 gatchan.highlight.option-pane.commonProperties.text=Common properties
 gatchan.highlight.cycleColor.text=Cycle the color when creating highlights :
+gatchan.highlight.cycleColor.overview=false
+gatchan.highlight.cycleColor.overview.text=Show Cycle color on Overview
+
 gatchan.highlight.defaultColor=#66FFFF
 gatchan.highlight.defaultColor.text=Choose the color of the highlights
 gatchan.highlight.appendHighlight=true

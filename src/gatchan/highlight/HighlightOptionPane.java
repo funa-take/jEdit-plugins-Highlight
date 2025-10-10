@@ -51,6 +51,7 @@ public class HighlightOptionPane extends AbstractOptionPane
 	public static final String PROP_HIGHLIGHT_SELECTION_MIN_LENGTH = "gatchan.highlight.selectionHighlight.minLength";
 
 	public static final String PROP_HIGHLIGHT_CYCLE_COLOR = "gatchan.highlight.cycleColor";
+	public static final String PROP_HIGHLIGHT_CYCLE_COLOR_ORVERVIEW = "gatchan.highlight.cycleColor.overview";
 	public static final String PROP_HIGHLIGHT_APPEND = "gatchan.highlight.appendHighlight";
 	public static final String PROP_HIGHLIGHT_WORD_AT_CARET_WHITESPACE = "gatchan.highlight.caretHighlight.whitespace";
 	public static final String PROP_HIGHLIGHT_WORD_AT_CARET_ONLYWORDS = "gatchan.highlight.caretHighlight.onlyWords";
@@ -97,6 +98,7 @@ public class HighlightOptionPane extends AbstractOptionPane
 	private JCheckBox highlightColorEnabled;
 	private JCheckBox roundCornerEnabled;
 	private JSpinner worldMinimumLength;
+	private JCheckBox cycleColorOverview;
 
 	//{{{ HighlightOptionPane constructor
 	public HighlightOptionPane()
@@ -138,6 +140,7 @@ public class HighlightOptionPane extends AbstractOptionPane
 			jEdit.getIntegerProperty(PROP_HIGHLIGHT_WORD_MINIMUM_LENGTH, 2), 0, 10, 1);
 		addComponent(new JLabel(jEdit.getProperty(PROP_HIGHLIGHT_WORD_MINIMUM_LENGTH + ".text")),
 					 worldMinimumLength = new JSpinner(wordMinLengthSpinnerModel));
+		addComponent(cycleColorOverview = createCheckBox(PROP_HIGHLIGHT_CYCLE_COLOR_ORVERVIEW));
 
 		addSeparator(PROP_HIGHLIGHT_WORD_AT_CARET + ".text");
 		addComponent(highlightWordAtCaret = createCheckBox(PROP_HIGHLIGHT_WORD_AT_CARET));
@@ -186,6 +189,7 @@ public class HighlightOptionPane extends AbstractOptionPane
 		jEdit.setBooleanProperty(PROP_HIGHLIGHT_HYPERSEARCH_RESULTS, highlightHypersearch.isSelected());
 
 		jEdit.setBooleanProperty(PROP_HIGHLIGHT_CYCLE_COLOR, cycleColor.isSelected());
+		jEdit.setBooleanProperty(PROP_HIGHLIGHT_CYCLE_COLOR_ORVERVIEW, cycleColorOverview.isSelected());
 		jEdit.setBooleanProperty(PROP_HIGHLIGHT_APPEND, highlightAppend.isSelected());
 		jEdit.setColorProperty(PROP_HIGHLIGHT_WORD_AT_CARET_COLOR, wordAtCaretColor.getSelectedColor());
 		jEdit.setColorProperty(PROP_DEFAULT_COLOR, defaultColor.getSelectedColor());
